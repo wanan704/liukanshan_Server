@@ -16,6 +16,29 @@ from core.providers.tts.dto.dto import TTSMessageDTO, SentenceType
 
 TAG = __name__
 
+_DEVICE_MEMO_COMMANDS = {"查看备忘录", "读取备忘录", "朗读备忘录"}
+
+
+def _get_device_memo_intent(conn: "ConnectionHandler", text):
+    if text not in _DEVICE_MEMO_COMMANDS:
+        return None
+    config = getattr(conn, "config", None) or {}
+    selected_intent = (config.get("selected_module") or {}).get("Intent")
+    intent_config = (config.get("Intent") or {}).get(selected_intent) or {}
+    functions = intent_config.get("functions") or []
+    if not isinstance(functions, (list, tuple, set)):
+        return None
+    if not {"device_memo", "get_device_memo"}.intersection(functions):
+        return None
+    return json.dumps(
+        {
+            "function_call": {
+                "name": "get_device_memo",
+                "arguments": json.dumps({}),
+            }
+        }
+    )
+
 
 async def handle_user_intent(conn: "ConnectionHandler", text):
     # 预处理输入文本，处理可能的JSON格式
@@ -36,6 +59,11 @@ async def handle_user_intent(conn: "ConnectionHandler", text):
     # 检查是否是唤醒词
     if await checkWakeupWords(conn, filtered_text):
         return True
+
+    memo_intent = _get_device_memo_intent(conn, filtered_text)
+    if memo_intent:
+        conn.sentence_id = str(uuid.uuid4().hex)
+        return await process_intent_result(conn, memo_intent, text)
 
     if conn.intent_type == "function_call":
         # 使用支持function calling的聊天方法,不再进行意图分析
